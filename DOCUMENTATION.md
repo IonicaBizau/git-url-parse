@@ -6,7 +6,6 @@ You can see below the API reference of this module.
 Parses a Git url.
 
 #### Params
-
 - **String** `url`: The Git url to parse.
 - **Array** `refs`: An array of strings representing the refs. This is  helpful in the context of the URLs that contain branches with slashes.
  If user wants to identify the branch, he should pass all branch names
@@ -39,7 +38,6 @@ Parses a Git url.
 Stringifies a `GitUrl` object.
 
 #### Params
-
 - **GitUrl** `obj`: The parsed Git url object.
 - **String** `type`: The type of the stringified url (default `obj.protocol`).
 
