@@ -550,4 +550,165 @@ tester.describe("parse urls", test => {
         test.expect(res.ref).toBe("main");
         test.expect(res.filepath).toBe("folder/data.yaml");
     });
+    // https://github.com/IonicaBizau/git-url-parse/issues/190
+    test.should("not decode the encoded slashes of refs too early", () => {
+        var res = gitUrlParse("https://github.com/username/reponame/blob/chore%2Fupdate/README.md");
+        test.expect(res.owner).toBe("username");
+        test.expect(res.name).toBe("reponame");
+        test.expect(res.ref).toBe("chore/update");
+        test.expect(res.filepath).toBe("README.md");
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/103
+    test.should("parse commits urls", () => {
+        var res = gitUrlParse("https://github.com/IonicaBizau/git-url-parse/commits/master");
+        test.expect(res.owner).toBe("IonicaBizau");
+        test.expect(res.name).toBe("git-url-parse");
+        test.expect(res.full_name).toBe("IonicaBizau/git-url-parse");
+        test.expect(res.ref).toBe("master");
+        test.expect(res.commit).toBe(undefined);
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/151
+    test.should("parse git+https urls without a path", () => {
+        var res = gitUrlParse("git+https://example.org");
+        test.expect(res.resource).toBe("example.org");
+        test.expect(res.owner).toBe("");
+        test.expect(res.name).toBe("");
+        test.expect(res.full_name).toBe("");
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/153
+    // https://github.com/IonicaBizau/git-url-parse/issues/164
+    test.should("parse non-special protocol urls when URL does not parse their host (browsers)", () => {
+        const NativeURL = global.URL;
+        // Mimic the browsers which do not parse the host of non-special urls
+        global.URL = class BrowserURL extends NativeURL {
+            constructor (input) {
+                super(input);
+                if (!/^(https?|ftp|wss?|file):$/.test(this.protocol) && this.hostname) {
+                    return {
+                        constructor: BrowserURL,
+                        protocol: this.protocol, port: "", hostname: "", host: "",
+                        username: "", password: "",
+                        pathname: input.slice(this.protocol.length),
+                        hash: this.hash, search: this.search, href: input,
+                        searchParams: this.searchParams
+                    };
+                }
+            }
+        };
+        try {
+            var res = gitUrlParse("ssh://git@bitbucket:7999/MY_ORG/my_repo.git");
+            test.expect(res.protocol).toBe("ssh");
+            test.expect(res.port).toBe("7999");
+            test.expect(res.resource).toBe("bitbucket");
+            test.expect(res.user).toBe("git");
+            test.expect(res.owner).toBe("MY_ORG");
+            test.expect(res.name).toBe("my_repo");
+            test.expect(res.full_name).toBe("MY_ORG/my_repo");
+            test.expect(res.toString()).toBe("ssh://git@bitbucket:7999/MY_ORG/my_repo.git");
+
+            res = gitUrlParse("git+https://github.com/group1/name1.git");
+            test.expect(res.protocols).toEqual(["git", "https"]);
+            test.expect(res.resource).toBe("github.com");
+            test.expect(res.full_name).toBe("group1/name1");
+        } finally {
+            global.URL = NativeURL;
+        }
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/157
+    test.should("parse local paths", () => {
+        var res = gitUrlParse("/tmp/owner/myrepo.git");
+        test.expect(res.protocol).toBe("file");
+        test.expect(res.resource).toBe("");
+        test.expect(res.owner).toBe("tmp/owner");
+        test.expect(res.name).toBe("myrepo");
+        test.expect(res.toString()).toBe("/tmp/owner/myrepo.git");
+
+        res = gitUrlParse("../myrepo");
+        test.expect(res.protocol).toBe("file");
+        test.expect(res.name).toBe("myrepo");
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/158
+    test.should("parse the organization of old Azure DevOps urls", () => {
+        var res = gitUrlParse("https://myorganization.visualstudio.com/MyProject/_git/MyRepo");
+        test.expect(res.organization).toBe("myorganization");
+        test.expect(res.owner).toBe("MyProject");
+        test.expect(res.name).toBe("MyRepo");
+        test.expect(res.toString()).toBe("https://myorganization.visualstudio.com/MyProject/_git/MyRepo");
+
+        res = gitUrlParse("https://myorganization.visualstudio.com/_git/MyProject");
+        test.expect(res.organization).toBe("myorganization");
+        test.expect(res.name).toBe("MyProject");
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/160
+    test.should("build archive urls", () => {
+        test.expect(gitUrlParse("IonicaBizau/git-url-parse").getArchiveUrls()).toEqual({
+            "tar.gz": "https://github.com/IonicaBizau/git-url-parse/archive/HEAD.tar.gz"
+          , "zip": "https://github.com/IonicaBizau/git-url-parse/archive/HEAD.zip"
+        });
+        test.expect(gitUrlParse("https://github.com/owner/name/tree/dev").getArchiveUrls()).toEqual({
+            "tar.gz": "https://github.com/owner/name/archive/dev.tar.gz"
+          , "zip": "https://github.com/owner/name/archive/dev.zip"
+        });
+        test.expect(gitUrlParse("git@gitlab.com:group/sub/name.git").getArchiveUrls("v1.0")).toEqual({
+            "tar.gz": "https://gitlab.com/group/sub/name/-/archive/v1.0/name-v1.0.tar.gz"
+          , "zip": "https://gitlab.com/group/sub/name/-/archive/v1.0/name-v1.0.zip"
+        });
+        test.expect(gitUrlParse("https://bitbucket.org/owner/name").getArchiveUrls("master")).toEqual({
+            "tar.gz": "https://bitbucket.org/owner/name/get/master.tar.gz"
+          , "zip": "https://bitbucket.org/owner/name/get/master.zip"
+        });
+        test.expect(gitUrlParse("https://example.com/owner/name").getArchiveUrls()).toBe(null);
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/161
+    test.should("parse branch and pull request urls", () => {
+        var res = gitUrlParse("https://github.com/IonicaBizau/git-url-parse/tree/master");
+        test.expect(res.full_name).toBe("IonicaBizau/git-url-parse");
+        test.expect(res.ref).toBe("master");
+        test.expect(res.commit).toBe(undefined);
+
+        res = gitUrlParse("https://github.com/IonicaBizau/git-url-parse/pull/1");
+        test.expect(res.owner).toBe("IonicaBizau");
+        test.expect(res.name).toBe("git-url-parse");
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/175
+    test.should("handle 'issues' and 'releases' in repo path", () => {
+        var res = gitUrlParse("https://github.com/owner/id/tree/main/docs/issues/README.md");
+        test.expect(res.owner).toBe("owner");
+        test.expect(res.name).toBe("id");
+        test.expect(res.ref).toBe("main");
+        test.expect(res.filepath).toBe("docs/issues/README.md");
+
+        res = gitUrlParse("https://github.com/owner/id/blob/main/pkg/releases/data.yaml");
+        test.expect(res.name).toBe("id");
+        test.expect(res.filepath).toBe("pkg/releases/data.yaml");
+
+        res = gitUrlParse("https://github.com/owner/id/releases/tag/v1.0.0");
+        test.expect(res.owner).toBe("owner");
+        test.expect(res.name).toBe("id");
+    });
+
+    // https://github.com/IonicaBizau/git-url-parse/issues/176
+    test.should("parse the ref from the url hash", () => {
+        var res = gitUrlParse("owner/name#v1.2.3");
+        test.expect(res.full_name).toBe("owner/name");
+        test.expect(res.ref).toBe("v1.2.3");
+
+        res = gitUrlParse("git+https://github.com/owner/name.git#semver:^1.0.0");
+        test.expect(res.full_name).toBe("owner/name");
+        test.expect(res.ref).toBe("semver:^1.0.0");
+
+        res = gitUrlParse("git@github.com:owner/name.git#dev");
+        test.expect(res.ref).toBe("dev");
+
+        res = gitUrlParse("https://github.com/owner/name/issues/1#issuecomment-1");
+        test.expect(res.ref).toBe("");
+    });
 });
